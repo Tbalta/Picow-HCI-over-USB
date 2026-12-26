@@ -15,9 +15,6 @@ procedure Picow_HCI_Over_USB is
    Fatal_Error     : exception;
    Max_Packet_Size : constant := 64;
 
-   function Bluetooth_HCI_Init return Interfaces.C.int;
-   pragma Import (C, Bluetooth_HCI_Init, "cyw43_bluetooth_hci_init");
-
    use type Interfaces.C.int;
    use type USB.Device.Init_Result;
    Status : USB.Device.Init_Result;
@@ -30,51 +27,24 @@ procedure Picow_HCI_Over_USB is
 
 begin
 
-   if not Util.USB_Stack.Register_Class (Util.USB_Serial'Unchecked_Access) then
-      raise Fatal_Error with "Failed to register USB Serial device class";
-   end if;
-
-   if not Util.USB_Stack.Register_Class
-            (Bluetooth.BT_USB_Serial'Unchecked_Access)
-   then
-      raise Fatal_Error with "Failed to register USB Serial device class";
-   end if;
-
-   Status :=
-     Util.USB_Stack.Initialize
-       (Controller      => RP.Device.UDC'Access,
-        Manufacturer    => USB.To_USB_String ("Raspberry Pi"),
-        Product         => USB.To_USB_String ("Ada HCI over USB"),
-        Serial_Number   => USB.To_USB_String ("42"),
-        Max_Packet_Size => Max_Packet_Size);
-
-   if Status /= USB.Device.Ok then
-      raise Fatal_Error
-        with "USB stack initialization failed: " & Status'Image;
-   end if;
-
-   Util.USB_Stack.Start;
+   Util.Init_USB_Stack;
    Logger.Set_Printer (Util.Print'Access);
+
+   CYW43.Init;
+   while not Util.USB_Access.Is_Connected loop
+      delay 0.001;
+   end loop;
+   Util.USB_Status.Set_Connected (True);
 
    loop
       Bluetooth.USB_To_HCI;
       
-      if Util.USB_Serial.List_Ctrl_State.DTE_Is_Present then
-         Util.USB_Serial.Read (Message, Length);
+      if Util.USB_Access.Is_Serial_Connected then
+         Util.USB_Access.Read_Serial (Message, Length);
          if Length = 0 then
             null;
          elsif Message (1 .. Positive (Length)) = "start" then
-               CYW43.Init;
-               HCI_Init_Result := Bluetooth_HCI_Init;
-               if HCI_Init_Result = 0 then
-                  CYW_Driver_Started := True;
-                  Util.USB_Status.Set_Connected (True);
-                  Logger.Log ("Bluetooth HCI initialized");
-               else
-                  Logger.Log
-                    ("Bluetooth HCI initialization failed:"
-                     & HCI_Init_Result'Image);
-               end if;
+            null;
          elsif Message (1 .. Positive (Length)) = "uid" then
             Logger.Log ("UID:" & RP.Flash.Unique_Id'Image);
          elsif Message (1 .. Positive (Length)) = "status" then
@@ -83,6 +53,8 @@ begin
             CYW43.Set_GPIO (0, 1);
          elsif Message (1 .. Positive (Length)) = "led0_off" then
             CYW43.Set_GPIO (0, 0);
+         elsif Message (1 .. Positive (Length)) = "test_cpu2" then
+            Bluetooth.Test_CPU2_Flag := True;
          else
             Logger.Log
               ("Unknown Command: " & Message (1 .. Positive (Length)));
