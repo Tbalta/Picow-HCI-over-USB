@@ -1,6 +1,7 @@
 with RP.Device;
 
 with CYW43;
+with Interfaces.C;
 with USB.Device.Serial;
 with USB.Device;
 with USB;
@@ -14,12 +15,17 @@ procedure Picow_HCI_Over_USB is
    Fatal_Error     : exception;
    Max_Packet_Size : constant := 64;
 
+   function Bluetooth_HCI_Init return Interfaces.C.int;
+   pragma Import (C, Bluetooth_HCI_Init, "cyw43_bluetooth_hci_init");
+
+   use type Interfaces.C.int;
    use type USB.Device.Init_Result;
    Status : USB.Device.Init_Result;
 
    Message : String (1 .. Max_Packet_Size);
    Length  : HAL.UInt32;
 
+   HCI_Init_Result   : Interfaces.C.int;
    CYW_Driver_Started : Boolean := False;
 
 begin
@@ -48,31 +54,41 @@ begin
    end if;
 
    Util.USB_Stack.Start;
-
    Logger.Set_Printer (Util.Print'Access);
-   CYW43.Init;
-   CYW_Driver_Started := True;
 
    loop
-      Util.USB_Stack.Poll;
-
-      if CYW_Driver_Started then
-         Bluetooth.USB_To_HCI;
-         Bluetooth.HCI_To_USB;
-      end if;
-
+      Bluetooth.USB_To_HCI;
+      
       if Util.USB_Serial.List_Ctrl_State.DTE_Is_Present then
          Util.USB_Serial.Read (Message, Length);
          if Length = 0 then
             null;
+         elsif Message (1 .. Positive (Length)) = "start" then
+               CYW43.Init;
+               HCI_Init_Result := Bluetooth_HCI_Init;
+               if HCI_Init_Result = 0 then
+                  CYW_Driver_Started := True;
+                  Util.USB_Status.Set_Connected (True);
+                  Logger.Log ("Bluetooth HCI initialized");
+               else
+                  Logger.Log
+                    ("Bluetooth HCI initialization failed:"
+                     & HCI_Init_Result'Image);
+               end if;
          elsif Message (1 .. Positive (Length)) = "uid" then
             Logger.Log ("UID:" & RP.Flash.Unique_Id'Image);
          elsif Message (1 .. Positive (Length)) = "status" then
             Bluetooth.Status;
+         elsif Message (1 .. Positive (Length)) = "led0" then
+            CYW43.Set_GPIO (0, 1);
+         elsif Message (1 .. Positive (Length)) = "led0_off" then
+            CYW43.Set_GPIO (0, 0);
          else
             Logger.Log
               ("Unknown Command: " & Message (1 .. Positive (Length)));
          end if;
       end if;
+
+      delay 0.001;
    end loop;
 end Picow_HCI_Over_USB;

@@ -5,6 +5,14 @@ with USB;
 package Util is
    pragma Elaborate_Body;
 
+
+   protected USB_Status is
+      procedure Set_Connected (Value : Boolean);
+      entry Wait_Connected;
+   private
+      Connected : Boolean := False;
+   end USB_Status;
+
    procedure Print (Message : String);
 
    USB_Serial :

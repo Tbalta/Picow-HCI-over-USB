@@ -14,6 +14,7 @@ package body Bluetooth is
    RX_State              : USB_RX_State := (others => <>);
    RX_Transmission_Count : Unsigned_32 := 0;
    TX_Transmission_Count : Unsigned_32 := 0;
+   TX_Transmission_Fail_Count : Unsigned_32 := 0;
 
    procedure Dump_Hex
      (Data : Storage_Array; Data_Length : Natural; USB_Write : Boolean)
@@ -52,47 +53,72 @@ package body Bluetooth is
 
    HCI_Buffer : aliased Storage_Array (1 .. HCI_Buffer_Size)
    with Alignment => 4;
-   --  Todo: Move to task
-   -- task body HCI_To_USB is
-   procedure HCI_To_USB is
+
+   protected body BT_USB_Guard is
+      procedure Read (Data : System.Address; Len : in out HAL.UInt32) is
+      begin
+         BT_USB_Serial.Read (Data, Len);
+      end Read;
+
+      procedure Write (Data : System.Address; Len : in out HAL.UInt32) is
+      begin
+         BT_USB_Serial.Write (RP.Device.UDC, Data, Len);
+      end Write;
+
+      function Is_Connected return Boolean is
+      begin
+         return BT_USB_Serial.List_Ctrl_State.DTE_Is_Present;
+      end Is_Connected;
+
+      procedure Handler is
+      begin
+         Util.USB_Stack.Poll;
+      end Handler;
+   end BT_USB_Guard;
+
+task body HCI_To_USB is
+   -- procedure HCI_To_USB is
       Length       : aliased Unsigned_32 := 0;
-      Write_Length : HAL.UInt32;
+      Write_Length : HAL.UInt32 := 0;
       Result       : Interfaces.C.int;
 
       Sent  : HAL.UInt32 := 0;
       Total : HAL.UInt32 := 0;
    begin
-      if not BT_USB_Serial.List_Ctrl_State.DTE_Is_Present then
-         return;
-      end if;
-      -- while not BT_USB_Serial.List_Ctrl_State.DTE_Is_Present loop
-      --    delay 1.0;
-      -- end loop;
-      -- delay 0.5;
-      -- Logger.Log ("Starting HCI USB task");
-      --      loop
-      Result :=
-        CYW43.cyw43_bluetooth_hci_read
-          (HCI_Buffer'Address, Unsigned_32 (HCI_Buffer'Length), Length'Access);
+      Util.USB_Status.Wait_Connected;
+      Logger.Log ("Starting HCI USB task");
+      loop
+         Result :=
+         CYW43.cyw43_bluetooth_hci_read
+            (HCI_Buffer'Address, Unsigned_32 (HCI_Buffer'Length), Length'Access);
+         if Result = 0
+            and then Length > 3
+         then
+            -- Dump_Hex (HCI_Buffer, Natural (Length - 3), True);
+            Total := UInt32 (Length - 3);
+            Sent := 0;
+            while Sent < Total
+             loop
+               Write_Length := UInt32'Min (Total - Sent, 64);
+               BT_USB_Guard.Write
+                 (HCI_Buffer
+                    (HCI_Buffer'First + 3 + Storage_Offset (Sent))'Address,
+                  Write_Length);
 
-      if Result = 0 and then Length > 3 then
-         Dump_Hex (HCI_Buffer, Natural (Length - 3), True);
-         Total := UInt32 (Length - 3);
+               if Write_Length = 0 then
+                  TX_Transmission_Fail_Count :=
+                    TX_Transmission_Fail_Count + 1;
+                  delay 0.001;
+               else
+                  Sent := Sent + Write_Length;
+               end if;
+            end loop;
+            TX_Transmission_Count := TX_Transmission_Count + 1;
+            Sent := 0;
+         end if;
 
-         while Sent < Total loop
-            Write_Length := UInt32'Min (Total - Sent, 64);
-            BT_USB_Serial.Write
-              (RP.Device.UDC,
-               HCI_Buffer
-                 (HCI_Buffer'First + 3 + Storage_Offset (Sent))'Address,
-               Write_Length);
-            Sent := Sent + Write_Length;
-            Util.USB_Stack.Poll;
-         end loop;
-
-         TX_Transmission_Count := TX_Transmission_Count + 1;
-      end if;
-   -- end loop;
+      delay 0.001;
+      end loop;
    end HCI_To_USB;
 
    procedure Read_Preamble is
@@ -111,7 +137,7 @@ package body Bluetooth is
          with Address => Preamble_Buffer'Address;
    begin
       Read_Length := 1;
-      BT_USB_Serial.Read (Packet_Type'Address, Read_Length);
+      BT_USB_Guard.Read (Packet_Type'Address, Read_Length);
       if Read_Length = 0 then
          return;
       end if;
@@ -120,9 +146,8 @@ package body Bluetooth is
         (case Packet_Type is
            when HCI_Command => HCI_Command_Preamble'Size,
            when HCI_ACL     => HCI_ACL_Preamble'Size,
-           when HCI_SCO     => HCI_SCO_Preamble'Size)
-        / 8;
-      BT_USB_Serial.Read (Preamble_Buffer'Address, Read_Length);
+           when HCI_SCO     => HCI_SCO_Preamble'Size) / 8;
+      BT_USB_Guard.Read (Preamble_Buffer'Address, Read_Length);
       RX_State.Data (2 .. 1 + Storage_Count (Read_Length)) :=
         Preamble_Buffer (1 .. Storage_Count (Read_Length));
 
@@ -145,7 +170,7 @@ package body Bluetooth is
 
    procedure USB_To_HCI is
    begin
-      if not BT_USB_Serial.List_Ctrl_State.DTE_Is_Present then
+      if not BT_USB_Guard.Is_Connected then
          return;
       end if;
 
@@ -158,9 +183,9 @@ package body Bluetooth is
          Remaining : constant Storage_Count :=
            RX_State.Expected_Len - RX_State.Received_Len;
          --  Todo: find available here
-         To_Read   : Storage_Count := Storage_Count'Min (Remaining, 64);
+         To_Read   : Storage_Count :=  Storage_Count'Min (Remaining, 64);
       begin
-         BT_USB_Serial.Read
+         BT_USB_Guard.Read
            (RX_State.Data (RX_State.Received_Len + 1)'Address,
             UInt32 (To_Read));
          RX_State.Received_Len := RX_State.Received_Len + To_Read;
@@ -170,7 +195,7 @@ package body Bluetooth is
          declare
             TX_Buffer :
               Storage_Array (RX_State.Data'First .. RX_State.Received_Len + 3);
-            test      : Unsigned_32;
+            test      : Interfaces.C.int;
          begin
             TX_Buffer (TX_Buffer'First .. TX_Buffer'First + 3) :=
               (others => 0);
@@ -190,7 +215,7 @@ package body Bluetooth is
       Packet_Type : HCI_Packet_Type
       with Address => RX_State.Data (RX_State.Data'First)'Address;
    begin
-      if not BT_USB_Serial.List_Ctrl_State.DTE_Is_Present then
+      if not BT_USB_Guard.Is_Connected then
          Logger.Log ("IDLE - USB Interface disconnected");
          return;
       end if;
@@ -198,16 +223,18 @@ package body Bluetooth is
          Logger.Log ("No RX transmission ongoing");
       else
          Logger.Log ("Ongoing RX transmission");
-         Logger.Log ("   For" & Packet_Type'Image);
+         Logger.Log ("   For " & Packet_Type'Image);
          Logger.Log
            ("  "
             & RX_State.Received_Len'Image
-            & "B out of "
+            & "B out of"
             & RX_State.Expected_Len'Image);
       end if;
 
-      Logger.Log (" " & TX_Transmission_Count'Image & " TX done");
-      Logger.Log (" " & RX_Transmission_Count'Image & " RX done");
+      Logger.Log ("  " & TX_Transmission_Count'Image & " TX done");
+      Logger.Log
+        ("  " & TX_Transmission_Fail_Count'Image & " TX write failures");
+      Logger.Log ("  " & RX_Transmission_Count'Image & " RX done");
 
    end Status;
 

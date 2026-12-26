@@ -1,0 +1,6 @@
+{
+    "git.repositoryScanMaxDepth": 5,
+    "git.scanRepositories": [
+        "alire/cache/pins/cyw43"
+  ]
+}

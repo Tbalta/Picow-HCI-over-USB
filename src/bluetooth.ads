@@ -1,5 +1,8 @@
 with System.Storage_Elements; use System.Storage_Elements;
+with Ada.Interrupts.Names;
+with HAL;
 with Interfaces;              use Interfaces;
+with System;
 with USB.Device.Serial;
 with USB.Device;
 with USB;
@@ -10,15 +13,27 @@ package Bluetooth is
    procedure USB_To_HCI;
 
    --  Todo: move HCI_To_USB to task
-   procedure HCI_To_USB;
-   --  task HCI_To_USB
-   --    with CPU => 2;
+   -- procedure HCI_To_USB;
+   task HCI_To_USB
+      with CPU => 2;
+
+   protected BT_USB_Guard
+      with Interrupt_Priority => System.Interrupt_Priority'Last
+   is
+      procedure Read (Data : System.Address; Len : in out HAL.UInt32);
+      procedure Write (Data : System.Address; Len : in out HAL.UInt32);
+      function Is_Connected return Boolean;
+   private
+      procedure Handler
+         with Attach_Handler => Ada.Interrupts.Names.USBCTRL_Interrupt_CPU_1;
+   end BT_USB_Guard;
 
    procedure Status;
 
    BT_USB_Serial :
      aliased USB.Device.Serial.Default_Serial_Class
-               (TX_Buffer_Size => 256, RX_Buffer_Size => 256);
+               (TX_Buffer_Size => 2048,
+                RX_Buffer_Size => 2048);
 
 private
    --  7. USB Bulk Serialization mode
