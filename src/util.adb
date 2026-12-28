@@ -78,7 +78,6 @@ package body Util is
       Fatal_Error     : exception;
       Max_Packet_Size : constant := 64;
 
-
       Status : USB.Device.Init_Result;
    begin
       if not USB_Stack.Register_Class (USB_Serial'Unchecked_Access) then
@@ -103,6 +102,5 @@ package body Util is
 
       USB_Stack.Start;
    end Init_USB_Stack;
-
 
 end Util;

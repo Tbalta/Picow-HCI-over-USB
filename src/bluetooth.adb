@@ -2,7 +2,6 @@ with Interfaces.C;
 with HAL; use HAL;
 with CYW43;
 with Logger;
-with RP.Device;
 with Util;
 
 package body Bluetooth is
@@ -54,7 +53,7 @@ package body Bluetooth is
    HCI_Buffer : aliased Storage_Array (1 .. HCI_Buffer_Size)
    with Alignment => 4;
 
-task body HCI_To_USB is
+   task body HCI_To_USB is
       Length       : aliased Unsigned_32 := 0;
       Write_Length : HAL.UInt32 := 0;
       Result       : Interfaces.C.int;
@@ -69,13 +68,14 @@ task body HCI_To_USB is
             Logger.Log ("Hello from CPU2");
             Test_CPU2_Flag := False;
          end if;
-         Result :=
-         CYW43.cyw43_bluetooth_hci_read
-            (HCI_Buffer'Address, Unsigned_32 (HCI_Buffer'Length), Length'Access);
+         Result := CYW43.cyw43_bluetooth_hci_read (
+                        HCI_Buffer'Address,
+                        Unsigned_32 (HCI_Buffer'Length),
+                        Length'Access);
          if Result = 0
             and then Length > 3
          then
-            -- Dump_Hex (HCI_Buffer, Natural (Length - 3), True);
+            --  Dump_Hex (HCI_Buffer, Natural (Length - 3), True);
             Total := UInt32 (Length - 3);
             Sent := 0;
             while Sent < Total
@@ -98,7 +98,7 @@ task body HCI_To_USB is
             Sent := 0;
          end if;
 
-      delay 0.001;
+         delay 0.001;
       end loop;
    end HCI_To_USB;
 
@@ -118,7 +118,7 @@ task body HCI_To_USB is
          with Address => Preamble_Buffer'Address;
    begin
       Read_Length := 1;
-      UTIL.USB_Access.Read_BT (Packet_Type'Address, Read_Length);
+      Util.USB_Access.Read_BT (Packet_Type'Address, Read_Length);
       if Read_Length = 0 then
          return;
       end if;
@@ -128,7 +128,7 @@ task body HCI_To_USB is
            when HCI_Command => HCI_Command_Preamble'Size,
            when HCI_ACL     => HCI_ACL_Preamble'Size,
            when HCI_SCO     => HCI_SCO_Preamble'Size) / 8;
-      UTIL.USB_Access.Read_BT (Preamble_Buffer'Address, Read_Length);
+      Util.USB_Access.Read_BT (Preamble_Buffer'Address, Read_Length);
       RX_State.Data (2 .. 1 + Storage_Count (Read_Length)) :=
         Preamble_Buffer (1 .. Storage_Count (Read_Length));
 
@@ -151,7 +151,7 @@ task body HCI_To_USB is
 
    procedure USB_To_HCI is
    begin
-      if not UTIL.USB_Access.Is_Connected then
+      if not Util.USB_Access.Is_Connected then
          return;
       end if;
 
@@ -166,7 +166,7 @@ task body HCI_To_USB is
          --  Todo: find available here
          To_Read   : Storage_Count :=  Storage_Count'Min (Remaining, 64);
       begin
-         UTIL.USB_Access.Read_BT
+         Util.USB_Access.Read_BT
            (RX_State.Data (RX_State.Received_Len + 1)'Address,
             UInt32 (To_Read));
          RX_State.Received_Len := RX_State.Received_Len + To_Read;
@@ -196,7 +196,7 @@ task body HCI_To_USB is
       Packet_Type : HCI_Packet_Type
       with Address => RX_State.Data (RX_State.Data'First)'Address;
    begin
-      if not UTIL.USB_Access.Is_Connected then
+      if not Util.USB_Access.Is_Connected then
          Logger.Log ("IDLE - USB Interface disconnected");
          return;
       end if;

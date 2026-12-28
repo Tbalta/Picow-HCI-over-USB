@@ -8,7 +8,6 @@ with Ada.Interrupts.Names;
 package Util is
    pragma Elaborate_Body;
 
-
    protected USB_Status is
       procedure Set_Connected (Value : Boolean);
       entry Wait_Connected;
@@ -29,8 +28,6 @@ package Util is
       procedure Handler
          with Attach_Handler => Ada.Interrupts.Names.USBCTRL_Interrupt_CPU_1;
    end USB_Access;
-
-
 
    procedure Print (Message : String);
    procedure Init_USB_Stack;

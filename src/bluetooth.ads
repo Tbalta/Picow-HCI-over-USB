@@ -1,11 +1,6 @@
 with System.Storage_Elements; use System.Storage_Elements;
-with Ada.Interrupts.Names;
-with HAL;
 with Interfaces;              use Interfaces;
 with System;
--- with USB.Device.Serial;
--- with USB.Device;
--- with USB;
 
 package Bluetooth is
    pragma Elaborate_Body;
@@ -15,17 +10,10 @@ package Bluetooth is
    procedure Status;
    procedure USB_To_HCI;
 
-   --  Todo: move HCI_To_USB to task
-   -- procedure HCI_To_USB;
    task HCI_To_USB
       with CPU => 2;
-
-   -- BT_USB_Serial :
-   --   aliased USB.Device.Serial.Default_Serial_Class
-   --             (TX_Buffer_Size => 2048,
-   --              RX_Buffer_Size => 2048);
-
 private
+
    --  7. USB Bulk Serialization mode
    type HCI_Packet_Type is (HCI_Command, HCI_ACL, HCI_SCO) with Size => 8;
    for HCI_Packet_Type use

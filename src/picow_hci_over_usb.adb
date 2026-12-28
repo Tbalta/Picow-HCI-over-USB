@@ -1,10 +1,4 @@
-with RP.Device;
-
 with CYW43;
-with Interfaces.C;
-with USB.Device.Serial;
-with USB.Device;
-with USB;
 with HAL; use HAL;
 with Logger;
 with RP.Flash;
@@ -12,19 +6,8 @@ with Util;
 with Bluetooth;
 
 procedure Picow_HCI_Over_USB is
-   Fatal_Error     : exception;
-   Max_Packet_Size : constant := 64;
-
-   use type Interfaces.C.int;
-   use type USB.Device.Init_Result;
-   Status : USB.Device.Init_Result;
-
-   Message : String (1 .. Max_Packet_Size);
+   Message : String (1 .. Positive (Util.USB_Serial.RX_Buffer_Size));
    Length  : HAL.UInt32;
-
-   HCI_Init_Result   : Interfaces.C.int;
-   CYW_Driver_Started : Boolean := False;
-
 begin
 
    Util.Init_USB_Stack;
@@ -34,16 +17,16 @@ begin
    while not Util.USB_Access.Is_Connected loop
       delay 0.001;
    end loop;
+
+   --  Trigger HCI_To_USB task
    Util.USB_Status.Set_Connected (True);
 
    loop
       Bluetooth.USB_To_HCI;
-      
+
       if Util.USB_Access.Is_Serial_Connected then
          Util.USB_Access.Read_Serial (Message, Length);
          if Length = 0 then
-            null;
-         elsif Message (1 .. Positive (Length)) = "start" then
             null;
          elsif Message (1 .. Positive (Length)) = "uid" then
             Logger.Log ("UID:" & RP.Flash.Unique_Id'Image);
