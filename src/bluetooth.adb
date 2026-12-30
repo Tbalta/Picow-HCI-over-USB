@@ -3,7 +3,8 @@ with HAL; use HAL;
 with CYW43;
 with Logger;
 with Util;
-
+with USB.Device.Bluetooth;
+with RP.Device;
 package body Bluetooth is
    use type Interfaces.C.int;
 
@@ -14,9 +15,10 @@ package body Bluetooth is
    RX_Transmission_Count : Unsigned_32 := 0;
    TX_Transmission_Count : Unsigned_32 := 0;
    TX_Transmission_Fail_Count : Unsigned_32 := 0;
+   CPU2_State : CPU2_Status := Idle;
 
    procedure Dump_Hex
-     (Data : Storage_Array; Data_Length : Natural; USB_Write : Boolean)
+     (Data : UInt8_Array; Data_Length : Natural; USB_Write : Boolean)
    is
       Bytes_Per_Line : constant := 32;
       Char_Per_Byte  : constant := 3; -- ' 00'
@@ -35,7 +37,7 @@ package body Bluetooth is
             for Index in 0 .. Count - 1 loop
                Value :=
                  Natural
-                   (Data (Data'First + Storage_Offset (Byte_Sent + Index)));
+                   (Data (Data'First + Byte_Sent + Index));
                Line (Position) := Hex_Digits (Value / 16 + 1);
                Line (Position + 1) := Hex_Digits (Value mod 16 + 1);
                Position := Position + 2;
@@ -68,6 +70,7 @@ package body Bluetooth is
             Logger.Log ("Hello from CPU2");
             Test_CPU2_Flag := False;
          end if;
+         CPU2_State := Fetching_HCI_Dat;
          Result := CYW43.cyw43_bluetooth_hci_read (
                         HCI_Buffer'Address,
                         Unsigned_32 (HCI_Buffer'Length),
@@ -76,6 +79,7 @@ package body Bluetooth is
             and then Length > 3
          then
             --  Dump_Hex (HCI_Buffer, Natural (Length - 3), True);
+         CPU2_State := Writing_To_USB;
             Total := UInt32 (Length - 3);
             Sent := 0;
             while Sent < Total
@@ -97,6 +101,7 @@ package body Bluetooth is
             TX_Transmission_Count := TX_Transmission_Count + 1;
             Sent := 0;
          end if;
+         CPU2_State := Idle;
 
          delay 0.001;
       end loop;
@@ -105,7 +110,8 @@ package body Bluetooth is
    procedure Read_Preamble is
       Packet_Type : HCI_Packet_Type
       with Address => RX_State.Data (RX_State.Data'First)'Address;
-      Read_Length : UInt32;
+      Read_Length     : UInt32;
+      Expected_Length : UInt32;
 
       Preamble_Buffer : aliased Storage_Array (1 .. 10)
          with Alignment => 4;
@@ -128,7 +134,15 @@ package body Bluetooth is
            when HCI_Command => HCI_Command_Preamble'Size,
            when HCI_ACL     => HCI_ACL_Preamble'Size,
            when HCI_SCO     => HCI_SCO_Preamble'Size) / 8;
+      Expected_Length := Read_Length;
       Util.USB_Access.Read_BT (Preamble_Buffer'Address, Read_Length);
+
+      if Expected_Length /= Read_Length then
+         Logger.Log ("Missing data");
+         loop
+            null;
+         end loop;
+      end if;
       RX_State.Data (2 .. 1 + Storage_Count (Read_Length)) :=
         Preamble_Buffer (1 .. Storage_Count (Read_Length));
 
@@ -148,6 +162,16 @@ package body Bluetooth is
          & RX_State.Expected_Len'Image);
 
    end Read_Preamble;
+
+   procedure HCI_Write (CMD : UInt8_Array)
+   is
+      -- Todo: uptade for ACL packet
+      CMD_To_Write : UInt8_Array := (0, 0, 0, 1) & CMD;
+      test : Interfaces.C.int;
+
+   begin
+      test := CYW43.cyw43_bluetooth_hci_write (CMD_To_Write'Address, Unsigned_32 (CMD_To_Write'Length));
+   end HCI_Write;
 
    procedure USB_To_HCI is
    begin
@@ -182,7 +206,7 @@ package body Bluetooth is
               (others => 0);
             TX_Buffer (TX_Buffer'First + 3 .. TX_Buffer'Last) :=
               RX_State.Data (RX_State.Data'First .. RX_State.Received_Len);
-            Dump_Hex (TX_Buffer, TX_Buffer'Length, False);
+            -- Dump_Hex (TX_Buffer, TX_Buffer'Length, False);
             test :=
               CYW43.cyw43_bluetooth_hci_write
                 (TX_Buffer'Address, Unsigned_32 (TX_Buffer'Length));
@@ -191,6 +215,33 @@ package body Bluetooth is
          RX_State := (others => <>);
       end if;
    end USB_To_HCI;
+
+   procedure USB_To_HCI_V2 is
+      BT_Cmd  : UInt8_Array (1 .. USB.Device.Bluetooth.Max_Command_Size);
+      Cmd_Size : Natural := 0;
+
+      Event_Buf : UInt8_Array (1 .. USB.Device.Bluetooth.Max_Event_Size) :=
+        (others => 15);
+      Evt_Size : aliased Unsigned_32 := 0;
+
+      res : Interfaces.C.int;
+   begin
+      Util.Bluetooth_Class.Get_Command (BT_Cmd, Cmd_Size);
+      if Cmd_Size = 0 then
+         return;
+      end if;
+      Dump_Hex (BT_Cmd, Cmd_Size, False);
+      -- res := CYW43.cyw43_bluetooth_hci_write (BT_Cmd'Address, Unsigned_32 (Cmd_Size));
+      HCI_Write (BT_Cmd (1 .. Cmd_Size));
+      delay 0.5;
+      res := CYW43.cyw43_bluetooth_hci_read (Event_Buf'Address, Unsigned_32 (Event_Buf'Length), Evt_Size'Access);
+      Dump_Hex (Event_Buf (1 .. Natural (Evt_Size)), Natural (Evt_Size), True);
+      if Evt_Size < 4 then
+         CYW43.Set_GPIO (0, 1);
+      end if;
+      Util.Bluetooth_Class.Send_Event (RP.Device.UDC, Event_Buf (5 .. Natural (Evt_Size)));
+   end USB_To_HCI_V2;
+
 
    procedure Status is
       Packet_Type : HCI_Packet_Type
@@ -216,6 +267,7 @@ package body Bluetooth is
       Logger.Log
         ("  " & TX_Transmission_Fail_Count'Image & " TX write failures");
       Logger.Log ("  " & RX_Transmission_Count'Image & " RX done");
+      Logger.Log ("CPU2_State: " & CPU2_State'Image);
 
    end Status;
 

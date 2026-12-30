@@ -4,6 +4,7 @@ with Logger;
 with RP.Flash;
 with Util;
 with Bluetooth;
+with USB.Device.Bluetooth;
 
 procedure Picow_HCI_Over_USB is
    Message : String (1 .. Positive (Util.USB_Serial.RX_Buffer_Size));
@@ -11,18 +12,18 @@ procedure Picow_HCI_Over_USB is
 begin
 
    Util.Init_USB_Stack;
-   Logger.Set_Printer (Util.Print'Access);
+   -- Logger.Set_Printer (Util.Print'Access);
 
    CYW43.Init;
-   while not Util.USB_Access.Is_Connected loop
-      delay 0.001;
-   end loop;
+   -- CYW43.Set_GPIO (0, 1);
 
    --  Trigger HCI_To_USB task
-   Util.USB_Status.Set_Connected (True);
+   -- Util.USB_Status.Set_Connected (True);
 
    loop
-      Bluetooth.USB_To_HCI;
+      Bluetooth.USB_To_HCI_V2;
+
+      -- Bluetooth.USB_To_HCI;
 
       if Util.USB_Access.Is_Serial_Connected then
          Util.USB_Access.Read_Serial (Message, Length);
@@ -32,6 +33,7 @@ begin
             Logger.Log ("UID:" & RP.Flash.Unique_Id'Image);
          elsif Message (1 .. Positive (Length)) = "status" then
             Bluetooth.Status;
+            Logger.Log ("Failed log:" & Util.Log_Failed'Image);
          elsif Message (1 .. Positive (Length)) = "led0" then
             CYW43.Set_GPIO (0, 1);
          elsif Message (1 .. Positive (Length)) = "led0_off" then

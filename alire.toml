@@ -28,3 +28,6 @@ cyw43 = { url='https://github.com/Tbalta/cyw43', branch='dev' }
 [configuration.values]
 cyw43.Enable_Logs = false
 cyw43.Enable_Bluetooth = true
+
+[[pins]]
+usb_embedded = { url='https://github.com/Tbalta/usb_embedded' }

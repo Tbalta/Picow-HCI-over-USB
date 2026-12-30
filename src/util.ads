@@ -1,10 +1,12 @@
 with USB.Device.Serial;
+with USB.Device.Bluetooth;
 with USB.Device;
 with USB;
 with System;
 with HAL;
 with Ada.Interrupts;
 with Ada.Interrupts.Names;
+with Interfaces;
 package Util is
    pragma Elaborate_Body;
 
@@ -39,5 +41,10 @@ package Util is
    aliased USB.Device.Serial.Default_Serial_Class
             (TX_Buffer_Size => 2048,
                RX_Buffer_Size => 2048);
-   USB_Stack  : USB.Device.USB_Device_Stack (Max_Classes => 2);
+
+   Bluetooth_Class : aliased USB.Device.Bluetooth.Bluetooth_Class;
+
+   USB_Stack  : USB.Device.USB_Device_Stack (Max_Classes => 1);
+
+   Log_Failed : Interfaces.Unsigned_32 := 0;
 end Util;

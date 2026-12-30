@@ -9,6 +9,7 @@ package Bluetooth is
 
    procedure Status;
    procedure USB_To_HCI;
+   procedure USB_To_HCI_V2;
 
    task HCI_To_USB
       with CPU => 2;
@@ -54,4 +55,6 @@ private
       Received_Len : Storage_Count := 0;
       Data         : aliased Storage_Array (1 .. 2048) := (others => 0);
    end record;
+
+   type CPU2_Status is (Idle, Fetching_HCI_Dat, Writing_To_USB);
 end Bluetooth;

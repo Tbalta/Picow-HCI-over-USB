@@ -1,5 +1,6 @@
 with RP.Device;
 with HAL; use HAL;
+with Interfaces;  use Interfaces;
 
 package body Util is
 
@@ -58,7 +59,7 @@ package body Util is
       Max_Try : Natural := 3;
    begin
       while First <= Message'Last
-        and then USB_Serial.List_Ctrl_State.DTE_Is_Present
+        and then USB_Access.Is_Serial_Connected
       loop
          USB_Access.Write_Serial
            (Message (First .. Natural'Min (Message'Last, First + 63)),
@@ -68,8 +69,12 @@ package body Util is
          if Written = 0 then
             Max_Try := Max_Try - 1;
          end if;
-         exit when Max_Try = 0;
+         if Max_Try = 0 then
+            Log_Failed := Log_Failed + 1;
+            return;
+         end if;
       end loop;
+
    end Print;
 
    procedure Init_USB_Stack
@@ -80,13 +85,17 @@ package body Util is
 
       Status : USB.Device.Init_Result;
    begin
-      if not USB_Stack.Register_Class (USB_Serial'Unchecked_Access) then
+      -- if not USB_Stack.Register_Class (USB_Serial'Unchecked_Access) then
+      --    raise Fatal_Error with "Failed to register USB Serial device class";
+      -- end if;
+      if not USB_Stack.Register_Class (Bluetooth_Class'Unchecked_Access) then
          raise Fatal_Error with "Failed to register USB Serial device class";
       end if;
 
-      if not USB_Stack.Register_Class (BT_USB_Serial'Unchecked_Access) then
-         raise Fatal_Error with "Failed to register USB Serial device class";
-      end if;
+      -- if not USB_Stack.Register_Class (BT_USB_Serial'Unchecked_Access) then
+      --    raise Fatal_Error with "Failed to register USB Serial device class";
+      -- end if;
+
 
       Status :=
          USB_Stack.Initialize
