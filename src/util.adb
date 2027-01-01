@@ -1,7 +1,7 @@
 with RP.Device;
 with HAL; use HAL;
 with Interfaces;  use Interfaces;
-
+with Picow_Hci_Over_Usb_Config;
 package body Util is
 
    protected body USB_Status is
@@ -80,14 +80,17 @@ package body Util is
    procedure Init_USB_Stack
    is
       use all type USB.Device.Init_Result;
+      use Picow_Hci_Over_Usb_Config;
       Fatal_Error     : exception;
       Max_Packet_Size : constant := 64;
 
       Status : USB.Device.Init_Result;
    begin
-      -- if not USB_Stack.Register_Class (USB_Serial'Unchecked_Access) then
-      --    raise Fatal_Error with "Failed to register USB Serial device class";
-      -- end if;
+      if Enable_Logs then
+         if not USB_Stack.Register_Class (USB_Serial'Unchecked_Access) then
+            raise Fatal_Error with "Failed to register USB Serial device class";
+         end if;
+      end if;
       if not USB_Stack.Register_Class (Bluetooth_Class'Unchecked_Access) then
          raise Fatal_Error with "Failed to register USB Serial device class";
       end if;

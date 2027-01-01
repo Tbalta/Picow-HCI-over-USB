@@ -44,7 +44,7 @@ package Util is
 
    Bluetooth_Class : aliased USB.Device.Bluetooth.Bluetooth_Class;
 
-   USB_Stack  : USB.Device.USB_Device_Stack (Max_Classes => 1);
+   USB_Stack  : USB.Device.USB_Device_Stack (Max_Classes => 2);
 
    Log_Failed : Interfaces.Unsigned_32 := 0;
 end Util;

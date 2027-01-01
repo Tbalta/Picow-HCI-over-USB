@@ -2,6 +2,7 @@ with Interfaces.C;
 with HAL; use HAL;
 with CYW43;
 with Logger;
+with Unchecked_Conversion;
 with Util;
 with USB.Device.Bluetooth;
 with RP.Device;
@@ -123,50 +124,51 @@ package body Bluetooth is
       SCO_Preamble     : HCI_SCO_Preamble
          with Address => Preamble_Buffer'Address;
    begin
-      Read_Length := 1;
-      Util.USB_Access.Read_BT (Packet_Type'Address, Read_Length);
-      if Read_Length = 0 then
-         return;
-      end if;
+      null;
+      -- Read_Length := 1;
+      -- Util.USB_Access.Read_BT (Packet_Type'Address, Read_Length);
+      -- if Read_Length = 0 then
+      --    return;
+      -- end if;
 
-      Read_Length :=
-        (case Packet_Type is
-           when HCI_Command => HCI_Command_Preamble'Size,
-           when HCI_ACL     => HCI_ACL_Preamble'Size,
-           when HCI_SCO     => HCI_SCO_Preamble'Size) / 8;
-      Expected_Length := Read_Length;
-      Util.USB_Access.Read_BT (Preamble_Buffer'Address, Read_Length);
+      -- Read_Length :=
+      --   (case Packet_Type is
+      --      when HCI_Command => HCI_Command_Preamble'Size,
+      --      when HCI_ACL     => HCI_ACL_Preamble'Size,
+      --      when HCI_SCO     => HCI_SCO_Preamble'Size) / 8;
+      -- Expected_Length := Read_Length;
+      -- Util.USB_Access.Read_BT (Preamble_Buffer'Address, Read_Length);
 
-      if Expected_Length /= Read_Length then
-         Logger.Log ("Missing data");
-         loop
-            null;
-         end loop;
-      end if;
-      RX_State.Data (2 .. 1 + Storage_Count (Read_Length)) :=
-        Preamble_Buffer (1 .. Storage_Count (Read_Length));
+      -- if Expected_Length /= Read_Length then
+      --    Logger.Log ("Missing data");
+      --    loop
+      --       null;
+      --    end loop;
+      -- end if;
+      -- RX_State.Data (2 .. 1 + Storage_Count (Read_Length)) :=
+      --   Preamble_Buffer (1 .. Storage_Count (Read_Length));
 
-      RX_State.Received_Len := 1 + Storage_Count (Read_Length);
-      RX_State.Expected_Len :=
-        1
-        + Storage_Count (Read_Length)
-        + (case Packet_Type is
-             when HCI_Command => Storage_Count (Command_Preamble.Length),
-             when HCI_ACL     => Storage_Count (ACL_Preamble.Length),
-             when HCI_SCO     => Storage_Count (SCO_Preamble.Length));
-      RX_State.In_Progress := True;
-      Logger.Log
-        ("Expecting "
-         & Packet_Type'Image
-         & " of size:"
-         & RX_State.Expected_Len'Image);
+      -- RX_State.Received_Len := 1 + Storage_Count (Read_Length);
+      -- RX_State.Expected_Len :=
+      --   1
+      --   + Storage_Count (Read_Length)
+      --   + (case Packet_Type is
+      --        when HCI_Command => Storage_Count (Command_Preamble.Length),
+      --        when HCI_ACL     => Storage_Count (ACL_Preamble.Length),
+      --        when HCI_SCO     => Storage_Count (SCO_Preamble.Length));
+      -- RX_State.In_Progress := True;
+      -- Logger.Log
+      --   ("Expecting "
+      --    & Packet_Type'Image
+      --    & " of size:"
+      --    & RX_State.Expected_Len'Image);
 
    end Read_Preamble;
 
-   procedure HCI_Write (CMD : UInt8_Array)
+   procedure HCI_Write (CMD : UInt8_Array; Kind : HCI_Packet_Type)
    is
       -- Todo: uptade for ACL packet
-      CMD_To_Write : UInt8_Array := (0, 0, 0, 1) & CMD;
+      CMD_To_Write : UInt8_Array := (0, 0, 0, HCI_Packet_Type'Enum_Rep (Kind)) & CMD;
       test : Interfaces.C.int;
 
    begin
@@ -217,30 +219,95 @@ package body Bluetooth is
    end USB_To_HCI;
 
    procedure USB_To_HCI_V2 is
-      BT_Cmd  : UInt8_Array (1 .. USB.Device.Bluetooth.Max_Command_Size);
-      Cmd_Size : Natural := 0;
+      Read_Buffer : UInt8_Array (1 .. Natural'Max (USB.Device.Bluetooth.Max_Event_Size, USB.Device.Bluetooth.Max_ACL_Size));
+      Buf_Size    : Natural := 0;
 
-      Event_Buf : UInt8_Array (1 .. USB.Device.Bluetooth.Max_Event_Size) :=
-        (others => 15);
-      Evt_Size : aliased Unsigned_32 := 0;
-
-      res : Interfaces.C.int;
    begin
-      Util.Bluetooth_Class.Get_Command (BT_Cmd, Cmd_Size);
-      if Cmd_Size = 0 then
+      Util.Bluetooth_Class.Get_Command (Read_Buffer, Buf_Size);
+      if Buf_Size > 0 then
+         Dump_Hex (Read_Buffer, Buf_Size, False);
+         HCI_Write (Read_Buffer (1 .. Buf_Size), HCI_Command);
          return;
       end if;
-      Dump_Hex (BT_Cmd, Cmd_Size, False);
-      -- res := CYW43.cyw43_bluetooth_hci_write (BT_Cmd'Address, Unsigned_32 (Cmd_Size));
-      HCI_Write (BT_Cmd (1 .. Cmd_Size));
-      delay 0.5;
-      res := CYW43.cyw43_bluetooth_hci_read (Event_Buf'Address, Unsigned_32 (Event_Buf'Length), Evt_Size'Access);
-      Dump_Hex (Event_Buf (1 .. Natural (Evt_Size)), Natural (Evt_Size), True);
-      if Evt_Size < 4 then
-         CYW43.Set_GPIO (0, 1);
+
+      Util.Bluetooth_Class.Get_ACL (RP.Device.UDC, Read_Buffer, Buf_Size);
+      if Buf_Size > 0 then
+         Dump_Hex (Read_Buffer, Buf_Size, False);
+         HCI_Write (Read_Buffer (1 .. Buf_Size), HCI_ACL);
       end if;
-      Util.Bluetooth_Class.Send_Event (RP.Device.UDC, Event_Buf (5 .. Natural (Evt_Size)));
+      -- res := CYW43.cyw43_bluetooth_hci_write (BT_Cmd'Address, Unsigned_32 (Cmd_Size));
+
+      -- delay 0.5;
+      -- res := CYW43.cyw43_bluetooth_hci_read (Event_Buf'Address, Unsigned_32 (Event_Buf'Length), Evt_Size'Access);
+      -- Dump_Hex (Event_Buf (1 .. Natural (Evt_Size)), Natural (Evt_Size), True);
+      -- if Evt_Size < 4 then
+      --    CYW43.Set_GPIO (0, 1);
+      -- end if;
+      -- Util.Bluetooth_Class.Send_Event (RP.Device.UDC, Event_Buf (5 .. Natural (Evt_Size)));
    end USB_To_HCI_V2;
+
+
+   CYW43_Buffer_Header_Size : constant := 3;
+   Event_TX : Transfer_State (Natural'Max (USB.Device.Bluetooth.Max_Event_Size, USB.Device.Bluetooth.Max_ACL_Size) + CYW43_Buffer_Header_Size);
+   --  Todo: Currently we assume that full preamble is available in Buffer_IN
+  
+   procedure Read_Preamble_V2 (State : out Transfer_State; Buffer : in UInt8_Array)
+   is
+      Kind : constant HCI_Packet_Type
+             with Import, Address => Buffer'Address;
+      Preamble : HCI_Preamble (Kind)
+            with Import, Address => Buffer'Address;
+   begin
+      State.In_Progress := True;
+      State.Transfer_Kind := Kind;
+      -- Todo: if this return the size of the actual preamble, not all
+      State.Transfer_Total := (Preamble'Size / 8) +
+         (case Kind is
+            when HCI_Command => Natural (Preamble.Command_Preamble.Length),
+            when HCI_ACL     => Natural (Preamble.ACL_Preamble.Length),
+            when HCI_SCO     => Natural (Preamble.SCO_Preamble.Length),
+            when HCI_EVT     => Natural (Preamble.EVT_Preamble.Length));
+      State.Data (1 .. Buffer'Length) := Buffer;
+      State.Transfer_Done := Buffer'Length;
+   end Read_Preamble_V2;
+
+   procedure Append_Data (State : in out Transfer_State; Buffer : in UInt8_Array)
+   is
+      Remaining : Natural := State.Transfer_Total - State.Transfer_Done;
+   begin
+      if Buffer'Length > Remaining then
+         raise Program_Error with "Invalid Buffer lenght received";
+      end if;
+
+      State.Data (State.Transfer_Done + 1 .. State.Transfer_Done + Buffer'Length) := Buffer;
+      State.Transfer_Done := State.Transfer_Done + Buffer'Length;
+   end Append_Data;
+
+   procedure HCI_To_USB_V2
+   is
+      res : Interfaces.C.int;
+      Read_Buffer : UInt8_Array (1 .. 2048);
+      Read_Size   : aliased Unsigned_32;
+   begin
+
+      res := CYW43.cyw43_bluetooth_hci_read (Read_Buffer'Address, Unsigned_32 (Read_Buffer'Length), Read_Size'Access);
+      if res /= 0
+         or else Read_Size < 3
+      then
+         return;
+      end if;
+
+      Dump_Hex (Data => Read_Buffer, Data_Length => Natural (Read_Size), USB_Write => True);
+      case HCI_Packet_Type'Enum_Val (Read_Buffer (4)) is
+         when HCI_ACL => null;
+            Util.Bluetooth_Class.Send_ACL (RP.Device.UDC, Read_Buffer (5 .. Natural (Read_Size)));
+         when HCI_EVT =>
+            Util.Bluetooth_Class.Send_Event (RP.Device.UDC, Read_Buffer (5 .. Natural (Read_Size)));
+         when others =>
+            Logger.Log ("Impossible packet type read:" & Event_TX.Transfer_Kind'Image);
+      end case;
+
+   end HCI_To_USB_V2;
 
 
    procedure Status is

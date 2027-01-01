@@ -5,6 +5,7 @@ with RP.Flash;
 with Util;
 with Bluetooth;
 with USB.Device.Bluetooth;
+with Picow_Hci_Over_Usb_Config;
 
 procedure Picow_HCI_Over_USB is
    Message : String (1 .. Positive (Util.USB_Serial.RX_Buffer_Size));
@@ -12,6 +13,9 @@ procedure Picow_HCI_Over_USB is
 begin
 
    Util.Init_USB_Stack;
+   if Picow_Hci_Over_Usb_Config.Enable_Logs then
+      Logger.Set_Printer (Util.Print'Access);
+   end if;
    -- Logger.Set_Printer (Util.Print'Access);
 
    CYW43.Init;
@@ -22,6 +26,7 @@ begin
 
    loop
       Bluetooth.USB_To_HCI_V2;
+      Bluetooth.HCI_To_USB_V2;
 
       -- Bluetooth.USB_To_HCI;
 
